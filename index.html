@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Audio to Video Maker</title>
+    <meta charset="utf-8">
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            line-height: 1.6;
+            background-color: #f4f4f4;
+            color: #333;
+            max-width: 700px;
+            margin: 20px auto;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+        }
+        h2 {
+            border-bottom: 2px solid #007bff;
+            padding-bottom: 5px;
+        }
+        input[type="file"] {
+            display: block;
+            margin-bottom: 15px;
+        }
+        button {
+            background-color: #007bff;
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        #message {
+            font-weight: bold;
+            font-size: 1.1em;
+            padding: 10px;
+            background-color: #e6f7ff;
+            border-left: 5px solid #007bff;
+            border-radius: 4px;
+        }
+        video {
+            width: 100%;
+            max-width: 600px;
+            margin-top: 20px;
+            border-radius: 5px;
+            background: #000;
+        }
+    </style>
+
+    <script src="https://unpkg.com/@ffmpeg/ffmpeg@0.10.0/dist/ffmpeg.min.js"></script>
+</head>
+<body>
+    <h2>Audio to Video Maker (In-Browser)</h2>
+    <p>Upload your audio file (MP3) and a cover image (PNG/JPG). This will be very slow!</p>
+
+    <label for="image-upload">Upload Cover Image:</label>
+    <input type="file" id="image-upload" accept="image/png, image/jpeg">
+    <br>
+    <label for="audio-upload">Upload Audio File:</label>
+    <input type="file" id="audio-upload" accept="audio/mpeg, audio/wav">
+    <br>
+    <button id="convert-btn">Convert to Video</button>
+
+    <h3>Output:</h3>
+    <p id="message">Your video will appear here when ready...</p>
+    <video id="output-video" controls></video>
+
+    <script>
+        // Get elements from the page
+        const { createFFmpeg, fetchFile } = FFmpeg;
+        const ffmpeg = createFFmpeg({
+            log: true,
+            corePath: "https://unpkg.com/@ffmpeg/core@0.10.0/dist/ffmpeg-core.js",
+        });
+
+        const convertBtn = document.getElementById("convert-btn");
+        const imageInput = document.getElementById("image-upload");
+        const audioInput = document.getElementById("audio-upload");
+        const outputVideo = document.getElementById("output-video");
+        const message = document.getElementById("message");
+
+        const convertToVideo = async () => {
+            // 1. Check if files are selected
+            if (!imageInput.files[0] || !audioInput.files[0]) {
+                alert("Please upload both an image and an audio file.");
+                return;
+            }
+
+            message.textContent = "Loading ffmpeg-core.js... This may take a minute.";
+            convertBtn.disabled = true;
+            await ffmpeg.load();
+            message.textContent = "Loading files into memory...";
+
+            // 2. Get files and write them to FFmpeg's virtual memory
+            const imageFile = imageInput.files[0];
+            const audioFile = audioInput.files[0];
+
+            ffmpeg.FS("writeFile", imageFile.name, await fetchFile(imageFile));
+            ffmpeg.FS("writeFile", audioFile.name, await fetchFile(audioFile));
+
+            message.textContent = "Starting conversion... This will be VERY SLOW and may freeze your browser. Please wait.";
+
+            // 3. Run the FFmpeg command
+            try {
+                await ffmpeg.run(
+                    "-loop", "1",               // Loop the image
+                    "-i", imageFile.name,       // Input 1: The image
+                    "-i", audioFile.name,       // Input 2: The audio
+                    "-c:v", "libx264",          // Video codec
+                    "-c:a", "aac",              // Audio codec
+                    "-pix_fmt", "yuv420p",      // Pixel format for compatibility
+                    "-shortest",                // Make video length match audio length
+                    "output.mp4"                // The output file name
+                );
+
+                message.textContent = "Conversion complete! Reading file...";
+
+                // 4. Read the result
+                const data = ffmpeg.FS("readFile", "output.mp4");
+
+                // 5. Display the video
+                const videoUrl = URL.createObjectURL(new Blob([data.buffer], { type: "video/mp4" }));
+                outputVideo.src = videoUrl;
+                message.textContent = "Your video is ready below!";
+            
+            } catch (error) {
+                console.error(error);
+                message.textContent = "An error occurred during conversion. Check the console (F12) for details.";
+            } finally {
+                convertBtn.disabled = false;
+            }
+        };
+
+        // 6. Add event listener to the button
+        convertBtn.addEventListener("click", convertToVideo);
+    </script>
+</body>
+</html>
